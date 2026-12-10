@@ -4,5 +4,5 @@
    means every device gets it automatically; it is not a secret.
    Example: '1234567890-abc123.apps.googleusercontent.com' */
 window.RECIPE_BOX_CONFIG = {
-  googleClientId: ''
+  googleClientId: '17083814886-edsv9cta2k1c57oc55do87k4fa75bvk1.apps.googleusercontent.com'
 };
