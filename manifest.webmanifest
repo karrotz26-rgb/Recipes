@@ -1,0 +1,15 @@
+{
+  "name": "Recipe Box",
+  "short_name": "Recipes",
+  "description": "Your personal recipe box: save recipes from Claude or your own, and share recipe cards as PDFs.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6efe2",
+  "theme_color": "#a8462f",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

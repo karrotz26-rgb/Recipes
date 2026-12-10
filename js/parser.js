@@ -1,0 +1,341 @@
+/* Turns pasted recipe text (Markdown from Claude, plain text, JSON or
+   schema.org JSON-LD) into recipe objects. */
+(function () {
+  'use strict';
+
+  const SECTIONS = [
+    ['ingredients', /^(ingredients?( list)?|what you('|’)?ll need|you('|’)?ll need|shopping list)$/],
+    ['steps', /^(instructions?|directions?|method|steps?|preparation|how to make( it)?|procedure|cooking instructions)$/],
+    ['notes', /^(notes?|tips?( (and|&) tricks)?|chef('|’)?s notes?|cook('|’)?s notes?|recipe notes|variations?|substitutions?|storage|storing|make[- ]ahead|serving suggestions?|to serve|equipment|tools|nutrition( info(rmation)?| facts)?)$/]
+  ];
+  // Headings that get their own labelled block inside Notes.
+  const LABELLED_NOTES = /^(variations?|substitutions?|storage|storing|make[- ]ahead|serving suggestions?|to serve|equipment|tools|nutrition.*)$/;
+
+  const CHATTER = /^(here('|’)?s|here is|sure|certainly|absolutely|of course|i('|’)?d be happy|great choice|enjoy|bon app[ée]tit|would you like|let me know|i hope|happy cooking|feel free)\b/i;
+
+  function emptyRecipe() {
+    return {
+      title: '', description: '', category: '', tags: [],
+      servings: '', prepTime: '', cookTime: '', totalTime: '',
+      ingredients: [], steps: [], notes: '', source: '', photo: '', favorite: false
+    };
+  }
+
+  function stripInline(s) {
+    return s
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')            // images
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')         // links
+      .replace(/(\*\*|__)(.+?)\1/g, '$2')              // bold
+      .replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=[\s).,:;!?]|$)/g, '$1$2') // italics
+      .replace(/`([^`]*)`/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function headingKey(s) {
+    return stripInline(s)
+      .replace(/^#+\s*/, '')
+      .replace(/^[^a-z0-9]+/i, '')        // leading emoji / symbols
+      .replace(/\(.*?\)/g, '')            // "Ingredients (serves 4)"
+      .replace(/[:.\s]+$/, '')
+      .trim()
+      .toLowerCase();
+  }
+
+  function sectionFor(text) {
+    const key = headingKey(text);
+    for (const [name, re] of SECTIONS) if (re.test(key)) return { name, key };
+    return null;
+  }
+
+  const LIST_MARK = /^\s*(?:[-*+•–·▪◦►]\s+(?:\[\s?[xX]?\s?\]\s*)?|[•▪◦►](?=\S)|\[\s?[xX]?\s?\]\s*|\d{1,3}\s*[.)]\s+|step\s*\d+\s*[:.)\-–]?\s*)/i;
+
+  function cleanItem(line) {
+    return stripInline(line.replace(LIST_MARK, ''));
+  }
+
+  function isListItem(line) { return LIST_MARK.test(line); }
+
+  function isHeadingLine(raw) {
+    const t = raw.trim();
+    if (/^#{1,6}\s+\S/.test(t)) return true;
+    if (/^(\*\*|__)[^*_]+(\*\*|__):?$/.test(t)) return true; // **Ingredients**
+    return false;
+  }
+
+  /* ---- metadata like "Prep time: 10 min | Serves 4" ---- */
+  const META = [
+    ['prepTime', /^prep(?:aration)?(?: time)?\s*[:\-–]?\s*(.*\d.*)$/i],
+    ['cookTime', /^(?:cook(?:ing)?|bake|baking)(?: time)?\s*[:\-–]?\s*(.*\d.*)$/i],
+    ['totalTime', /^(?:total(?: time)?|ready in|time)\s*[:\-–]\s*(.*\d.*)$/i],
+    ['totalTime', /^total time\s+(.*\d.*)$/i],
+    ['servings', /^(?:servings?|serves|portions)\s*[:\-–]?\s*(.*\d.*)$/i],
+    ['servings', /^(?:yield|yields|makes)\s*[:\-–]?\s*(.*\d.*)$/i],
+    ['category', /^(?:category|course|meal(?: type)?)\s*[:\-–]\s*(.+)$/i],
+    ['cuisine', /^cuisine\s*[:\-–]\s*(.+)$/i],
+    ['tags', /^(?:tags?|keywords?)\s*[:\-–]\s*(.+)$/i],
+    ['source', /^(?:source|adapted from|from)\s*[:\-–]\s*(.+)$/i]
+  ];
+
+  function parseMetaLine(raw) {
+    const line = stripInline(raw.replace(LIST_MARK, ''));
+    if (!line || line.length > 160) return null;
+    const parts = line.split(/\s+[|•·]\s+|\s+\|\s*|\s*\|\s+|\s{2,}|;\s+/).filter(Boolean);
+    const found = [];
+    for (const part of parts) {
+      let hit = null;
+      for (const [key, re] of META) {
+        const m = part.trim().match(re);
+        if (m) { hit = [key, m[1].trim()]; break; }
+      }
+      if (!hit) return null; // every piece must be metadata
+      found.push(hit);
+    }
+    return found.length ? found : null;
+  }
+
+  function applyMeta(recipe, pairs) {
+    for (const [key, value] of pairs) {
+      if (key === 'tags' || key === 'cuisine') {
+        value.split(/[,;]/).map(s => s.trim()).filter(Boolean)
+          .forEach(t => { if (!recipe.tags.includes(t)) recipe.tags.push(t); });
+      } else if (!recipe[key]) {
+        recipe[key] = value;
+      }
+    }
+  }
+
+  /* ---- plain text / Markdown ---- */
+  function parseText(text) {
+    const r = emptyRecipe();
+    const lines = text.replace(/\r\n?/g, '\n').split('\n');
+
+    // Title: first heading that isn't a section name; otherwise first real line.
+    let titleIdx = -1;
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (isHeadingLine(t) && !sectionFor(t)) { titleIdx = i; break; }
+      if (isHeadingLine(t) && sectionFor(t)) break;
+    }
+    if (titleIdx === -1) {
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (!t || /^[-=*_]{3,}$/.test(t)) continue;
+        if (CHATTER.test(stripInline(t))) continue;
+        if (sectionFor(t) || parseMetaLine(t)) break;
+        titleIdx = i; break;
+      }
+    }
+    if (titleIdx >= 0) {
+      r.title = headingKeyKeepCase(lines[titleIdx]);
+    }
+
+    let section = 'intro';
+    const intro = [];
+    const notes = [];
+    const start = titleIdx >= 0 ? titleIdx + 1 : 0;
+
+    for (let i = start; i < lines.length; i++) {
+      const raw = lines[i];
+      const t = raw.trim();
+      if (!t || /^[-=*_]{3,}$/.test(t) || /^\|?\s*:?-{3,}/.test(t)) continue;
+
+      const heading = isHeadingLine(t);
+      const sec = sectionFor(t);
+      // A short plain line like "Ingredients:" also counts as a section header.
+      const plainHeader = !heading && sec && !isListItem(t) && t.length < 40;
+
+      if ((heading || plainHeader) && sec) {
+        section = sec.name;
+        if (section === 'notes' && LABELLED_NOTES.test(sec.key)) {
+          notes.push(capitalize(sec.key) + ':');
+        }
+        continue;
+      }
+
+      if (heading) {
+        const label = headingKeyKeepCase(t);
+        if (section === 'ingredients' || section === 'steps') {
+          (section === 'ingredients' ? r.ingredients : r.steps).push(label.replace(/:?$/, ':'));
+        } else if (section === 'notes') {
+          notes.push(label.replace(/:?$/, ':'));
+        } else {
+          intro.push(label);
+        }
+        continue;
+      }
+
+      if (section === 'intro') {
+        const meta = parseMetaLine(t);
+        if (meta) { applyMeta(r, meta); continue; }
+        const plain = stripInline(t);
+        if (CHATTER.test(plain)) continue;
+        intro.push(plain);
+        continue;
+      }
+
+      if (section === 'ingredients') {
+        const item = cleanItem(t);
+        if (!item) continue;
+        // Sub-group like "For the sauce:" (not a bullet, ends in a colon).
+        if (!isListItem(t) && /:$/.test(item) && item.length < 60) { r.ingredients.push(item); continue; }
+        if (!isListItem(t)) {
+          const meta = parseMetaLine(t);
+          if (meta) { applyMeta(r, meta); continue; }
+        }
+        r.ingredients.push(item);
+        continue;
+      }
+
+      if (section === 'steps') {
+        const item = cleanItem(t);
+        if (!item) continue;
+        if (!isListItem(t) && /^(enjoy|bon app[ée]tit|happy cooking)\b[!. ]*$/i.test(item)) continue;
+        if (!isListItem(t) && CHATTER.test(item) && /\?$|let me know|would you like|i hope/i.test(item)) continue;
+        if (!isListItem(t) && /:$/.test(item) && item.length < 60) { r.steps.push(item); continue; }
+        r.steps.push(item);
+        continue;
+      }
+
+      if (section === 'notes') {
+        const plain = stripInline(t);
+        if (CHATTER.test(plain) && !isListItem(t)) continue;
+        const meta = !isListItem(t) && parseMetaLine(t);
+        if (meta && meta.some(([k]) => k !== 'source')) { applyMeta(r, meta); continue; }
+        notes.push(isListItem(t) ? '- ' + cleanItem(t) : plain);
+      }
+    }
+
+    // If no Ingredients/Instructions headings were found, fall back:
+    // bulleted intro lines are ingredients, numbered ones are steps.
+    if (!r.ingredients.length && !r.steps.length && intro.length) {
+      const rest = [];
+      lines.slice(start).forEach(raw => {
+        const t = raw.trim();
+        if (!t) return;
+        if (/^\s*\d{1,3}\s*[.)]\s+/.test(t) || /^step\s*\d+/i.test(t)) r.steps.push(cleanItem(t));
+        else if (/^\s*[-*+•]\s+/.test(t)) r.ingredients.push(cleanItem(t));
+        else if (!parseMetaLine(t) && !CHATTER.test(stripInline(t))) rest.push(stripInline(t));
+      });
+      if (r.ingredients.length || r.steps.length) { intro.length = 0; intro.push(...rest); }
+    }
+
+    r.description = intro.join(' ').trim();
+    r.notes = notes.join('\n').trim();
+    return r;
+  }
+
+  function headingKeyKeepCase(s) {
+    return stripInline(s.trim().replace(/^#+\s*/, ''))
+      .replace(/^recipe\s*[:\-–]\s*/i, '')
+      .replace(/[:]\s*$/, '')
+      .trim();
+  }
+
+  function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  /* ---- JSON (our backups, simple objects, schema.org Recipe) ---- */
+  function isoDuration(v) {
+    if (typeof v !== 'string') return v ? String(v) : '';
+    const m = v.match(/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+    if (!m) return v;
+    const parts = [];
+    if (+m[1]) parts.push(m[1] + (m[1] === '1' ? ' day' : ' days'));
+    if (+m[2]) parts.push(m[2] + (m[2] === '1' ? ' hr' : ' hrs'));
+    if (+m[3]) parts.push(m[3] + ' min');
+    return parts.join(' ') || '';
+  }
+
+  function textList(v) {
+    if (!v) return [];
+    if (typeof v === 'string') return v.split(/\n+/).map(s => cleanItem(s)).filter(Boolean);
+    if (Array.isArray(v)) {
+      const out = [];
+      v.forEach(item => {
+        if (!item) return;
+        if (typeof item === 'string') { out.push(...textList(item)); return; }
+        if (item['@type'] === 'HowToSection' || item.itemListElement) {
+          if (item.name) out.push(String(item.name).replace(/:?$/, ':'));
+          out.push(...textList(item.itemListElement));
+          return;
+        }
+        const t = item.text || item.name || item.description;
+        if (t) out.push(String(t).trim());
+      });
+      return out;
+    }
+    if (typeof v === 'object') return textList([v]);
+    return [String(v)];
+  }
+
+  function str(v) {
+    if (v == null) return '';
+    if (Array.isArray(v)) return v.map(str).filter(Boolean).join(', ');
+    if (typeof v === 'object') return str(v.name || v.text || v['@id'] || '');
+    return String(v).trim();
+  }
+
+  function normalize(o) {
+    const r = emptyRecipe();
+    if (!o || typeof o !== 'object') return r;
+    r.title = str(o.title || o.name);
+    r.description = str(o.description);
+    r.category = str(o.category || o.recipeCategory || o.course);
+    let tags = o.tags || o.keywords || [];
+    if (typeof tags === 'string') tags = tags.split(',');
+    r.tags = (Array.isArray(tags) ? tags : []).map(str).filter(Boolean);
+    if (o.recipeCuisine) str(o.recipeCuisine).split(',').map(s => s.trim()).filter(Boolean)
+      .forEach(t => { if (!r.tags.includes(t)) r.tags.push(t); });
+    r.servings = str(o.servings || o.recipeYield || o.yield || o.serves);
+    r.prepTime = isoDuration(o.prepTime);
+    r.cookTime = isoDuration(o.cookTime);
+    r.totalTime = isoDuration(o.totalTime);
+    r.ingredients = textList(o.ingredients || o.recipeIngredient);
+    r.steps = textList(o.steps || o.instructions || o.directions || o.recipeInstructions);
+    r.notes = Array.isArray(o.notes) ? o.notes.map(str).join('\n') : str(o.notes || o.tips);
+    r.source = str(o.source || o.url || (o.author && ('By ' + str(o.author))));
+    if (typeof o.photo === 'string' && o.photo.startsWith('data:image/')) r.photo = o.photo;
+    r.favorite = !!o.favorite;
+    if (o.id) r.id = String(o.id);
+    if (o.createdAt) r.createdAt = o.createdAt;
+    if (o.updatedAt) r.updatedAt = o.updatedAt;
+    return r;
+  }
+
+  function findRecipesInJSON(data) {
+    if (!data) return [];
+    if (Array.isArray(data)) return data.flatMap(findRecipesInJSON);
+    if (typeof data !== 'object') return [];
+    if (Array.isArray(data.recipes)) return data.recipes.flatMap(findRecipesInJSON);
+    if (Array.isArray(data['@graph'])) return data['@graph'].flatMap(findRecipesInJSON);
+    const type = data['@type'];
+    const isLd = type === 'Recipe' || (Array.isArray(type) && type.includes('Recipe'));
+    if (isLd || data.title || data.name || data.ingredients || data.recipeIngredient) {
+      if (type && !isLd) return [];
+      return [normalize(data)];
+    }
+    return [];
+  }
+
+  /* Returns { recipes: [...], fromBackup: bool } */
+  function parse(text) {
+    const t = (text || '').trim();
+    if (!t) return { recipes: [], fromBackup: false };
+    // Strip a ```json fence if the whole thing is fenced.
+    const fenced = t.match(/^```(?:json)?\s*([\s\S]*?)```$/i);
+    const candidate = fenced ? fenced[1].trim() : t;
+    if (/^[\[{]/.test(candidate)) {
+      try {
+        const data = JSON.parse(candidate);
+        const recipes = findRecipesInJSON(data);
+        if (recipes.length) {
+          return { recipes, fromBackup: !!(data && data.app === 'recipe-box') };
+        }
+      } catch (e) { /* not JSON; treat as text */ }
+    }
+    const textOnly = t.replace(/^```\w*\s*$/gm, '');
+    return { recipes: [parseText(textOnly)], fromBackup: false };
+  }
+
+  window.RecipeParser = { parse, parseText, normalize, emptyRecipe };
+})();

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Recipe Box</title>
+  <meta name="theme-color" content="#a8462f">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand" aria-label="Recipe Box home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="11" width="26" height="17" rx="2" fill="currentColor"/><rect x="7" y="4" width="18" height="11" rx="1" fill="#fff" stroke="currentColor" stroke-width="1.5"/><line x1="10" y1="8" x2="22" y2="8" stroke="currentColor" stroke-width="1.2"/><line x1="10" y1="11" x2="19" y2="11" stroke="currentColor" stroke-width="1.2"/></svg>
+      <span>Recipe Box</span>
+    </a>
+    <nav class="top-actions">
+      <button class="btn" id="btn-import" type="button">Import</button>
+      <a class="btn btn-primary" href="#/new">+ New recipe</a>
+      <button class="btn btn-icon" id="btn-menu" type="button" aria-label="More options" aria-haspopup="true">⋯</button>
+      <div class="menu" id="menu" hidden>
+        <button type="button" data-action="pdf-all">PDF of recipes shown</button>
+        <button type="button" data-action="backup">Download backup (.json)</button>
+        <button type="button" data-action="restore">Restore from backup…</button>
+        <button type="button" data-action="settings">Settings</button>
+      </div>
+    </nav>
+  </header>
+
+  <main id="app" tabindex="-1"></main>
+
+  <!-- Import dialog -->
+  <dialog id="import-dialog" class="dialog">
+    <form method="dialog" class="dialog-body" id="import-form">
+      <h2>Import a recipe</h2>
+      <p class="muted">Paste a recipe from Claude (or anywhere else), or choose files. You can check and fix everything before it's saved.</p>
+      <label class="field">
+        <span>Paste recipe text</span>
+        <textarea id="import-text" rows="12" placeholder="# Lemon Garlic Chicken&#10;Serves 4 | Prep: 10 min | Cook: 25 min&#10;&#10;## Ingredients&#10;- 4 chicken thighs&#10;- 2 lemons&#10;&#10;## Instructions&#10;1. Heat the oven to 425°F…"></textarea>
+      </label>
+      <label class="field">
+        <span>…or upload files (.txt, .md, .json; pick several at once)</span>
+        <input type="file" id="import-files" accept=".txt,.md,.markdown,.json,text/plain,text/markdown,application/json" multiple>
+      </label>
+      <details class="tip">
+        <summary>Tip: ask Claude for recipes in a format that imports cleanly</summary>
+        <p>Add this to your request in Claude:</p>
+        <pre id="claude-prompt">Format the recipe in Markdown exactly like this:
+# Recipe Title
+One-sentence description.
+Category: (e.g. Dinner, Dessert)
+Servings: 4
+Prep time: 15 minutes
+Cook time: 30 minutes
+
+## Ingredients
+- quantity ingredient
+
+## Instructions
+1. Step one
+
+## Notes
+- Any tips, substitutions or storage notes</pre>
+        <button type="button" class="btn btn-small" id="copy-prompt">Copy</button>
+      </details>
+      <div class="dialog-actions">
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn btn-primary" id="import-go" value="go">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Settings dialog -->
+  <dialog id="settings-dialog" class="dialog">
+    <form method="dialog" class="dialog-body">
+      <h2>Settings</h2>
+      <label class="field">
+        <span>Footer on shared PDFs</span>
+        <input type="text" id="set-footer" placeholder="From the kitchen of …" maxlength="80">
+      </label>
+      <label class="field">
+        <span>PDF page size</span>
+        <select id="set-page">
+          <option value="letter">US Letter (8.5 × 11 in)</option>
+          <option value="a4">A4</option>
+          <option value="card">Recipe card (5 × 7 in)</option>
+        </select>
+      </label>
+      <p class="muted small">Recipes are saved in this browser on this device. Use <b>Download backup</b> from the ⋯ menu now and then, and use it to move your recipes to another device.</p>
+      <div class="dialog-actions">
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn btn-primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Picture preview dialog -->
+  <dialog id="picture-dialog" class="dialog dialog-picture">
+    <div class="dialog-body">
+      <h2>Share as a picture</h2>
+      <p class="muted small">Send it in a text or chat. On a phone you can also press and hold the picture to save it to your photos.</p>
+      <div class="picture-frame" id="picture-frame"><span class="muted">Making picture…</span></div>
+      <div class="dialog-actions">
+        <button class="btn" type="button" id="picture-close">Close</button>
+        <button class="btn" type="button" id="picture-save">Save picture</button>
+        <button class="btn btn-primary" type="button" id="picture-share">Share</button>
+      </div>
+    </div>
+  </dialog>
+
+  <input type="file" id="restore-file" accept=".json,application/json" hidden>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="vendor/jspdf.umd.min.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/parser.js"></script>
+  <script src="js/pdf.js"></script>
+  <script src="js/image.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
