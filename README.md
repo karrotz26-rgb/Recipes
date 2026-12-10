@@ -6,7 +6,6 @@ A personal digital recipe box that runs in your web browser. You can:
 - **Write your own.** Type in family recipes, add a photo, a category and tags.
 - **Share recipe cards.** **Share picture** makes a phone-friendly image of the recipe to send by text or chat. **PDF** makes a printable card (US Letter, A4 or 5×7 in) to email or print.
 - **Find things fast.** Search by name, ingredient or tag, filter by category or favourites, and tick off ingredients while you cook.
-
 - **Sync with Google Drive (optional).** Keep your recipes in your own Drive, backed up and the same on your phone and computer. See **[GOOGLE-DRIVE-SETUP.md](GOOGLE-DRIVE-SETUP.md)**.
 
 There's no server. Recipes are stored in your browser on each device, so the app works offline. Turn on Google Drive sync to back them up and share them between devices.
