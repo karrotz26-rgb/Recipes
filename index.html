@@ -17,11 +17,13 @@
       <span>Recipe Box</span>
     </a>
     <nav class="top-actions">
+      <button class="btn btn-sync" id="sync-btn" type="button" hidden><span class="sync-dot"></span><span class="sync-label">Drive</span></button>
       <button class="btn" id="btn-import" type="button">Import</button>
       <a class="btn btn-primary" href="#/new">+ New recipe</a>
       <button class="btn btn-icon" id="btn-menu" type="button" aria-label="More options" aria-haspopup="true">⋯</button>
       <div class="menu" id="menu" hidden>
         <button type="button" data-action="pdf-all">PDF of recipes shown</button>
+        <button type="button" data-action="drive">Google Drive sync…</button>
         <button type="button" data-action="backup">Download backup (.json)</button>
         <button type="button" data-action="restore">Restore from backup…</button>
         <button type="button" data-action="settings">Settings</button>
@@ -88,12 +90,34 @@ Cook time: 30 minutes
           <option value="card">Recipe card (5 × 7 in)</option>
         </select>
       </label>
-      <p class="muted small">Recipes are saved in this browser on this device. Use <b>Download backup</b> from the ⋯ menu now and then, and use it to move your recipes to another device.</p>
+      <p class="muted small">Recipes are saved in this browser on this device. To keep them safe and the same on all your devices, turn on <b>Google Drive sync</b> in the ⋯ menu, or use <b>Download backup</b> now and then.</p>
       <div class="dialog-actions">
         <button class="btn" value="cancel">Cancel</button>
         <button class="btn btn-primary" value="save">Save</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Google Drive dialog -->
+  <dialog id="drive-dialog" class="dialog">
+    <div class="dialog-body">
+      <h2>Google Drive sync</h2>
+      <p class="muted">Keep your recipes in your own Google Drive so they're backed up and the same on your phone and computer. The app can only see the "Recipe Box" folder it creates, nothing else in your Drive.</p>
+      <div class="drive-status" id="drive-status"></div>
+      <div id="drive-setup">
+        <label class="field">
+          <span>Google client ID <em>from your Google Cloud project (see GOOGLE-DRIVE-SETUP.md)</em></span>
+          <input type="text" id="drive-client" placeholder="1234567890-abc.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+        </label>
+        <p class="muted small">When you create the client ID, add this as an <b>Authorized JavaScript origin</b>: <code id="drive-origin"></code></p>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost danger-text" type="button" id="drive-disconnect">Disconnect</button>
+        <div class="spacer"></div>
+        <button class="btn" type="button" id="drive-close">Close</button>
+        <button class="btn btn-primary" type="button" id="drive-connect">Connect Google Drive</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- Picture preview dialog -->
@@ -114,10 +138,12 @@ Cook time: 30 minutes
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="vendor/jspdf.umd.min.js"></script>
+  <script src="js/config.js"></script>
   <script src="js/db.js"></script>
   <script src="js/parser.js"></script>
   <script src="js/pdf.js"></script>
   <script src="js/image.js"></script>
+  <script src="js/drive.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

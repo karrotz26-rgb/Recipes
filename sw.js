@@ -1,9 +1,9 @@
 /* Offline support: keeps the app files cached so it opens without a connection.
    Bump VERSION whenever app files change so phones pick up the update. */
-const VERSION = 'recipe-box-v1';
+const VERSION = 'recipe-box-v2';
 const FILES = [
   './', 'index.html', 'css/styles.css',
-  'js/db.js', 'js/parser.js', 'js/pdf.js', 'js/image.js', 'js/app.js',
+  'js/config.js', 'js/db.js', 'js/parser.js', 'js/pdf.js', 'js/image.js', 'js/drive.js', 'js/app.js',
   'vendor/jspdf.umd.min.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'
 ];

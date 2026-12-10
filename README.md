@@ -7,13 +7,15 @@ A personal digital recipe box that runs in your web browser. You can:
 - **Share recipe cards.** **Share picture** makes a phone-friendly image of the recipe to send by text or chat. **PDF** makes a printable card (US Letter, A4 or 5×7 in) to email or print.
 - **Find things fast.** Search by name, ingredient or tag, filter by category or favourites, and tick off ingredients while you cook.
 
-There's no account and no server. Recipes are stored in your browser on your device, and the app works offline once it has been opened.
+- **Sync with Google Drive (optional).** Keep your recipes in your own Drive, backed up and the same on your phone and computer. See **[GOOGLE-DRIVE-SETUP.md](GOOGLE-DRIVE-SETUP.md)**.
+
+There's no server. Recipes are stored in your browser on each device, so the app works offline. Turn on Google Drive sync to back them up and share them between devices.
 
 ## Using it
 
 The app is a plain website (`index.html` plus a few files), so it needs to be hosted somewhere to open on a phone:
 
-- **GitHub Pages:** in this repository's settings, go to *Pages*, pick the branch and the `/ (root)` folder, and save. GitHub gives you a link to open on your phone or computer. (Pages needs a public repository, or a paid GitHub plan for a private one.)
+- **GitHub Pages (recommended, free for this public repository):** in this repository's settings, go to *Pages*, pick the branch and the `/ (root)` folder, and save. The app will be at `https://karrotz26-rgb.github.io/Recipes/`. Google Drive sync needs a permanent address like this one.
 - **Netlify Drop:** drag this folder onto <https://app.netlify.com/drop> to get a free link.
 - **Just on a computer:** download the folder and open `index.html` in Chrome, Edge or Firefox.
 
@@ -25,9 +27,9 @@ The import window has a ready-made prompt you can copy (**Tip: ask Claude for re
 
 ## Keeping your recipes safe
 
-Recipes live in this browser on this device. Every so often, use **⋯ → Download backup** to save a `.json` file of everything (photos included). Use **⋯ → Restore from backup** to bring them back or to move them to another phone or computer.
+With **Google Drive sync** turned on, your recipes are copied to your Drive after every change.
 
-Clearing your browser's site data will erase the recipes, so keep a backup.
+Without it, recipes live only in this browser on this device. Every so often, use **⋯ → Download backup** to save a `.json` file of everything (photos included). Use **⋯ → Restore from backup** to bring them back or to move them to another phone or computer. Clearing your browser's site data erases recipes that aren't synced or backed up.
 
 ## Settings
 
@@ -44,6 +46,8 @@ Clearing your browser's site data will erase the recipes, so keep a backup.
 | `js/image.js` | Draws the shareable picture card |
 | `js/pdf.js` | Builds the PDF recipe cards |
 | `js/db.js` | Saves recipes in the browser (IndexedDB) |
+| `js/drive.js` | Google Drive sync |
+| `js/config.js` | Your Google client ID for Drive sync |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline use and Add to Home Screen |
 | `vendor/jspdf.umd.min.js` | [jsPDF](https://github.com/parallax/jsPDF) 2.5.2 (MIT licence, see `vendor/jspdf-LICENSE.txt`) |
 

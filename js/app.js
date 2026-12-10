@@ -521,7 +521,7 @@
       const x = Object.assign({}, r);
       if (!keepIds || !x.id) x.id = RecipeDB.newId();
       x.createdAt = x.createdAt || now;
-      x.updatedAt = x.updatedAt || now;
+      x.updatedAt = now;
       if (!x.title) x.title = 'Untitled recipe';
       return x;
     });
@@ -578,6 +578,7 @@
     if (act === 'backup') { if (!recipes.length) toast('Nothing to back up yet.'); else backup(); }
     else if (act === 'restore') $('#restore-file').click();
     else if (act === 'settings') openSettings();
+    else if (act === 'drive') openDrive();
     else if (act === 'pdf-all') {
       const list = (location.hash === '' || location.hash === '#/')
         ? shownIds.map(id => recipes.find(r => r.id === id)).filter(Boolean)
@@ -592,7 +593,107 @@
     if (b) openImport();
   });
 
+  /* ---------- Google Drive sync ---------- */
+  const driveDialog = $('#drive-dialog');
+  const syncBtn = $('#sync-btn');
+
+  function timeAgo(iso) {
+    if (!iso) return '';
+    const s = Math.round((Date.now() - Date.parse(iso)) / 1000);
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.round(s / 60) + ' min ago';
+    const d = new Date(iso);
+    return d.toLocaleDateString() === new Date().toLocaleDateString()
+      ? 'at ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+      : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  function syncText(st) {
+    switch (st.state) {
+      case 'synced': return ['Synced with Google Drive', 'Last synced ' + timeAgo(st.lastSync) + '.'];
+      case 'syncing': return ['Syncing…', ''];
+      case 'needs-auth': return ['Sign-in needed', 'Google asks you to sign in again now and then. Tap Sync now.'];
+      case 'offline': return ['Offline', 'Changes are saved on this device and will sync when you\'re back online.'];
+      case 'error': return ['Sync problem', st.message];
+      default: return ['Not connected', 'Recipes are only saved on this device.'];
+    }
+  }
+
+  function updateSyncUi(st) {
+    const on = DriveSync.enabled;
+    syncBtn.hidden = !on;
+    syncBtn.dataset.state = st.state;
+    const label = { synced: 'Synced', syncing: 'Syncing…', 'needs-auth': 'Tap to sync', offline: 'Offline', error: 'Sync error' }[st.state] || 'Drive';
+    syncBtn.querySelector('.sync-label').textContent = label;
+    syncBtn.title = syncText(st).join(' ');
+    syncBtn.setAttribute('aria-label', 'Google Drive: ' + label);
+    if (driveDialog.open) renderDriveDialog();
+  }
+
+  function renderDriveDialog() {
+    const st = DriveSync.status;
+    const [head, detail] = syncText(st);
+    $('#drive-status').innerHTML = `<b>${esc(head)}</b>${detail ? `<span class="muted">${esc(detail)}</span>` : ''}`;
+    const fromConfig = DriveSync.clientIdFromConfig();
+    $('#drive-setup').hidden = DriveSync.enabled || fromConfig;
+    $('#drive-origin').textContent = location.origin;
+    $('#drive-disconnect').hidden = !DriveSync.enabled;
+    const btn = $('#drive-connect');
+    btn.textContent = DriveSync.enabled ? 'Sync now' : 'Connect Google Drive';
+    btn.disabled = st.state === 'syncing';
+  }
+
+  function openDrive() {
+    $('#drive-client').value = DriveSync.clientIdFromConfig() ? '' : DriveSync.clientId();
+    DriveSync.preload();
+    renderDriveDialog();
+    driveDialog.showModal();
+  }
+
+  async function driveAction() {
+    if (!DriveSync.enabled && !DriveSync.clientIdFromConfig()) {
+      const id = $('#drive-client').value.trim();
+      if (!/\.apps\.googleusercontent\.com$/.test(id)) {
+        toast('That doesn\'t look like a Google client ID (it ends in .apps.googleusercontent.com).');
+        return;
+      }
+      if (id !== DriveSync.clientId()) { DriveSync.setClientId(id); DriveSync.preload(); }
+    }
+    try {
+      const first = !DriveSync.enabled;
+      await DriveSync.syncNow();
+      if (first && DriveSync.status.state === 'synced') toast('Connected. Your recipes are now in Google Drive.');
+    } catch (e) {
+      toast(e.message || 'Couldn\'t connect to Google Drive.');
+    }
+  }
+
+  $('#drive-connect').addEventListener('click', driveAction);
+  $('#drive-close').addEventListener('click', () => driveDialog.close());
+  $('#drive-disconnect').addEventListener('click', () => {
+    if (!confirm('Stop syncing with Google Drive? Your recipes stay on this device and in Drive; they just stop syncing.')) return;
+    DriveSync.disconnect();
+    renderDriveDialog();
+    toast('Disconnected from Google Drive.');
+  });
+  syncBtn.addEventListener('click', () => {
+    const st = DriveSync.status.state;
+    if (st === 'needs-auth') DriveSync.syncNow().catch(e => { toast(e.message); openDrive(); });
+    else if (st === 'error') openDrive();
+    else if (st !== 'syncing') DriveSync.syncNow().catch(e => toast(e.message));
+  });
+
   /* ---------- router ---------- */
+  // Redraw after a sync brought in changes, without disturbing someone
+  // who is in the middle of editing.
+  function refreshAfterSync() {
+    const name = location.hash.replace(/^#\/?/, '').split('/')[0];
+    if (name === 'edit' || name === 'new') return;
+    const y = window.scrollY;
+    route();
+    window.scrollTo(0, y);
+  }
+
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
     const [name, rawId] = h.split('/');
@@ -607,7 +708,12 @@
 
   window.addEventListener('hashchange', route);
 
-  load().then(route).catch(err => {
+  DriveSync.onStatus(updateSyncUi);
+
+  load().then(() => {
+    route();
+    DriveSync.init({ onRemoteChange: async () => { await load(); refreshAfterSync(); } });
+  }).catch(err => {
     console.error(err);
     app.innerHTML = '<p class="none">This browser blocked storage, so recipes can\'t be saved. Try a normal (not private) window.</p>';
   });

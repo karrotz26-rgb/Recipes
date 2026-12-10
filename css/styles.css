@@ -239,6 +239,23 @@ textarea { resize: vertical; line-height: 1.45; }
 }
 .picture-frame img { width: 100%; display: block; -webkit-touch-callout: default; }
 
+/* ---------- Drive sync ---------- */
+.btn-sync { gap: 8px; }
+.sync-dot { width: 10px; height: 10px; border-radius: 50%; background: #b9aa98; flex: none; }
+.btn-sync[data-state=synced] .sync-dot { background: #3d8b4f; }
+.btn-sync[data-state=syncing] .sync-dot { background: #d29a22; animation: pulse 1s ease-in-out infinite; }
+.btn-sync[data-state=needs-auth] .sync-dot,
+.btn-sync[data-state=error] .sync-dot { background: #c0392b; }
+.btn-sync[data-state=needs-auth] { border-color: #e0a89b; }
+@keyframes pulse { 50% { opacity: .35; } }
+.drive-status {
+  background: var(--soft); border-radius: 10px; padding: 10px 14px; margin: 12px 0 16px; font-size: .95rem;
+}
+.drive-status b { display: block; }
+.dialog-actions .spacer { flex: 1; }
+.danger-text { color: #b3261e; }
+code { background: var(--soft); padding: 2px 6px; border-radius: 4px; font-size: .85em; word-break: break-all; }
+
 /* ---------- toast ---------- */
 .toast {
   position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -258,6 +275,9 @@ textarea { resize: vertical; line-height: 1.45; }
   .detail-actions .btn { padding-left: 12px; padding-right: 12px; }
   .detail-actions .btn-icon { width: 40px; padding: 0; }
   .hide-sm { display: none; }
+  .btn-sync .sync-label { display: none; }
+  .btn-sync { width: 40px; padding: 0; }
+  .top-actions { gap: 6px; }
 }
 @media (max-width: 420px) {
   .row { grid-template-columns: 1fr; }

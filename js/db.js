@@ -1,9 +1,11 @@
-/* Recipe storage: IndexedDB in the browser (holds photos comfortably). */
+/* Recipe storage: IndexedDB in the browser (holds photos comfortably).
+   Every change fires a "recipes-changed" event so Drive sync can follow. */
 (function () {
   'use strict';
 
   const DB_NAME = 'recipe-box';
   const STORE = 'recipes';
+  const DELETED_KEY = 'recipe-box-deleted';   // id -> time it was deleted
   let dbPromise = null;
 
   function open() {
@@ -40,8 +42,17 @@
     return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   }
 
+  function changed() { window.dispatchEvent(new Event('recipes-changed')); }
+
+  function getDeleted() {
+    try { return JSON.parse(localStorage.getItem(DELETED_KEY) || '{}'); } catch (e) { return {}; }
+  }
+  function setDeleted(map) { localStorage.setItem(DELETED_KEY, JSON.stringify(map)); }
+
   const RecipeDB = {
     newId,
+    getDeleted,
+    setDeleted,
     all() { return tx('readonly', s => s.getAll()).then(list => list || []); },
     get(id) { return tx('readonly', s => s.get(id)); },
     put(recipe) {
@@ -50,12 +61,23 @@
       if (!r.id) r.id = newId();
       if (!r.createdAt) r.createdAt = now;
       r.updatedAt = now;
-      return tx('readwrite', s => s.put(r)).then(() => r);
+      return tx('readwrite', s => s.put(r)).then(() => { changed(); return r; });
     },
-    putMany(recipes) {
-      return tx('readwrite', s => { recipes.forEach(r => s.put(r)); });
+    // Writes records exactly as given. opts.silent: don't trigger a sync
+    // (used by the sync itself).
+    putMany(recipes, opts) {
+      return tx('readwrite', s => { recipes.forEach(r => s.put(r)); })
+        .then(() => { if (!(opts && opts.silent)) changed(); });
     },
-    remove(id) { return tx('readwrite', s => s.delete(id)); }
+    remove(id, opts) {
+      return tx('readwrite', s => s.delete(id)).then(() => {
+        if (opts && opts.silent) return;
+        const d = getDeleted();
+        d[id] = new Date().toISOString();
+        setDeleted(d);
+        changed();
+      });
+    }
   };
 
   // Ask the browser not to evict our data when space runs low.
