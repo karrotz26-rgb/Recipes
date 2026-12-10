@@ -6,6 +6,8 @@
   const SECTIONS = [
     ['ingredients', /^(ingredients?( list)?|what you('|’)?ll need|you('|’)?ll need|shopping list)$/],
     ['steps', /^(instructions?|directions?|method|steps?|preparation|how to make( it)?|procedure|cooking instructions)$/],
+    // Reader comments and ratings on recipe sites: skipped.
+    ['ignore', /^(cooking notes|community notes|private notes|reader notes|ratings?( and reviews)?|reviews?|comments?|most helpful( notes)?|most recent( notes)?|you might also like|related recipes|more recipes)$/],
     ['notes', /^(notes?|tips?( (and|&) tricks)?|chef('|’)?s notes?|cook('|’)?s notes?|recipe notes|variations?|substitutions?|storage|storing|make[- ]ahead|serving suggestions?|to serve|equipment|tools|nutrition( info(rmation)?| facts)?)$/]
   ];
   // Headings that get their own labelled block inside Notes.
@@ -69,6 +71,7 @@
     ['cookTime', /^(?:cook(?:ing)?|bake|baking)(?: time)?\s*[:\-–]?\s*(.*\d.*)$/i],
     ['totalTime', /^(?:total(?: time)?|ready in|time)\s*[:\-–]\s*(.*\d.*)$/i],
     ['totalTime', /^total time\s+(.*\d.*)$/i],
+    ['totalTime', /^time\s+(\d.*)$/i],
     ['servings', /^(?:servings?|serves|portions)\s*[:\-–]?\s*(.*\d.*)$/i],
     ['servings', /^(?:yield|yields|makes)\s*[:\-–]?\s*(.*\d.*)$/i],
     ['category', /^(?:category|course|meal(?: type)?)\s*[:\-–]\s*(.+)$/i],
@@ -105,10 +108,52 @@
     }
   }
 
+  // "Yield" on one line and "4 servings" on the next (common on recipe
+  // sites and in PDFs) become "Yield: 4 servings".
+  function joinLabelLines(lines) {
+    const LABEL = /^(yield|yields|makes|servings?|serves|time|total time|prep time|prep|cook time|active time|total)\s*:?$/i;
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      // Labels side by side, then their values: "YIELD", "TIME", "4 servings", "50 minutes"
+      if (LABEL.test(t) && i + 1 < lines.length && LABEL.test(lines[i + 1].trim())) {
+        let n = i; const labels = [];
+        while (n < lines.length && LABEL.test(lines[n].trim())) labels.push(lines[n++].trim());
+        while (n < lines.length && !lines[n].trim()) n++;
+        const values = lines.slice(n, n + labels.length).map(v => v.trim());
+        if (values.length === labels.length && values.every(v => /\d/.test(v) && v.length < 40)) {
+          labels.forEach((l, k) => out.push(l.replace(/:$/, '') + ': ' + values[k]));
+          i = n + labels.length - 1;
+          continue;
+        }
+      }
+      if (LABEL.test(t)) {
+        let j = i + 1;
+        while (j < lines.length && !lines[j].trim()) j++;
+        if (j < lines.length && /\d/.test(lines[j]) && lines[j].trim().length < 40) {
+          out.push(t.replace(/:$/, '') + ': ' + lines[j].trim());
+          i = j;
+          continue;
+        }
+      }
+      out.push(lines[i]);
+    }
+    return out;
+  }
+
+  // A line that is only an amount, like "2" or "1 ½" (sites often put the
+  // amount and the ingredient on separate lines).
+  const QTY_ONLY = /^(?:\d+(?:[.,/]\d+)?|[½¼¾⅓⅔⅛⅜⅝⅞⅕]|\s|to|or|-|–)+$/;
+  const LONE_STEP = /^(?:step\s*\d+|\d{1,2})\s*[:.)]?$/i;
+  const BYLINE = /^[Bb][Yy]\s+([A-Z][\w.'’-]*(?:\s+(?:and\s+|&\s+)?[A-Z][\w.'’-]*){0,5})$/;
+  const DATELINE = /^(updated|published|posted)\b.*\d{4}$/i;
+  // Buttons and links that come along when copying from recipe websites.
+  const SITE_CLUTTER = /^(advertisement|rating|ratings|\d(\.\d)?\s*\([\d,]+\)|\(?[\d,]+ ratings?\)?|read (all |community )?notes|go to all notes|ingredient substitution guide|leave a private note.*|add your private note|private notes?|save( to recipe box)?|saved|print( options)?|share( this recipe)?|rate( this recipe)?|add to grocery list|cook mode|jump to recipe|print recipe|pin( it)?|featured in:.*|nutritional analysis per serving.*|nutrition information powered by.*)$/i;
+
   /* ---- plain text / Markdown ---- */
   function parseText(text) {
     const r = emptyRecipe();
-    const lines = text.replace(/\r\n?/g, '\n').split('\n');
+    const lines = joinLabelLines(text.replace(/\r\n?/g, '\n').split('\n'));
 
     // Title: first heading that isn't a section name; otherwise first real line.
     let titleIdx = -1;
@@ -134,11 +179,14 @@
     const intro = [];
     const notes = [];
     const start = titleIdx >= 0 ? titleIdx + 1 : 0;
+    let pendingQty = '';      // an amount waiting for its ingredient
+    let stepOpen = false;     // after a lone "Step 3" line, text joins that step
 
     for (let i = start; i < lines.length; i++) {
       const raw = lines[i];
       const t = raw.trim();
       if (!t || /^[-=*_]{3,}$/.test(t) || /^\|?\s*:?-{3,}/.test(t)) continue;
+      if (SITE_CLUTTER.test(stripInline(t))) continue;
 
       const heading = isHeadingLine(t);
       const sec = sectionFor(t);
@@ -146,7 +194,11 @@
       const plainHeader = !heading && sec && !isListItem(t) && t.length < 40;
 
       if ((heading || plainHeader) && sec) {
+        // A bare "Notes" link near the top of a web page isn't the recipe's notes.
+        if (sec.name === 'notes' && section === 'intro' && plainHeader && !r.ingredients.length && !r.steps.length &&
+            lines.slice(i + 1).some(l => { const x = sectionFor(l.trim()); return x && x.name === 'ingredients'; })) continue;
         section = sec.name;
+        stepOpen = false;
         if (section === 'notes' && LABELLED_NOTES.test(sec.key)) {
           notes.push(capitalize(sec.key) + ':');
         }
@@ -165,18 +217,25 @@
         continue;
       }
 
+      if (section === 'ignore') continue;
+
       if (section === 'intro') {
         const meta = parseMetaLine(t);
         if (meta) { applyMeta(r, meta); continue; }
         const plain = stripInline(t);
         if (CHATTER.test(plain)) continue;
+        const by = plain.match(BYLINE);
+        if (by) { if (!r.source) r.source = 'By ' + by[1]; continue; }
+        if (DATELINE.test(plain)) continue;
         intro.push(plain);
         continue;
       }
 
       if (section === 'ingredients') {
-        const item = cleanItem(t);
+        let item = cleanItem(t);
         if (!item) continue;
+        if (QTY_ONLY.test(item) && item.length < 12) { pendingQty = (pendingQty ? pendingQty + ' ' : '') + item; continue; }
+        if (pendingQty) { item = pendingQty + ' ' + item; pendingQty = ''; }
         // Sub-group like "For the sauce:" (not a bullet, ends in a colon).
         if (!isListItem(t) && /:$/.test(item) && item.length < 60) { r.ingredients.push(item); continue; }
         if (!isListItem(t)) {
@@ -188,8 +247,16 @@
       }
 
       if (section === 'steps') {
+        // "Step 1" (or just "1") on its own line: the text below belongs to it.
+        if (LONE_STEP.test(stripInline(t))) { r.steps.push(''); stepOpen = true; continue; }
         const item = cleanItem(t);
         if (!item) continue;
+        if (stepOpen && !isListItem(t) && !(/:$/.test(item) && item.length < 60)) {
+          const last = r.steps.length - 1;
+          r.steps[last] = r.steps[last] ? r.steps[last] + ' ' + item : item;
+          continue;
+        }
+        if (isListItem(t)) stepOpen = false;
         if (!isListItem(t) && /^(enjoy|bon app[ée]tit|happy cooking)\b[!. ]*$/i.test(item)) continue;
         if (!isListItem(t) && CHATTER.test(item) && /\?$|let me know|would you like|i hope/i.test(item)) continue;
         if (!isListItem(t) && /:$/.test(item) && item.length < 60) { r.steps.push(item); continue; }
@@ -220,6 +287,7 @@
       if (r.ingredients.length || r.steps.length) { intro.length = 0; intro.push(...rest); }
     }
 
+    r.steps = r.steps.filter(Boolean);
     r.description = intro.join(' ').trim();
     r.notes = notes.join('\n').trim();
     return r;

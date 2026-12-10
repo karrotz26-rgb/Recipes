@@ -492,14 +492,32 @@
     const texts = [];
     const pasted = $('#import-text').value.trim();
     if (pasted) texts.push(pasted);
-    for (const file of $('#import-files').files) texts.push(await file.text());
+    const sources = texts.map(() => '');
+    for (const file of $('#import-files').files) {
+      if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+        toast('Reading PDF…');
+        try {
+          const pdf = await RecipePDFImport.extract(file);
+          if (!pdf.text.trim()) { toast('That PDF has no readable text (it may be a scanned picture).'); continue; }
+          texts.push(pdf.text);
+          sources.push(pdf.url);
+        } catch (e) {
+          console.error(e);
+          toast('That PDF couldn\'t be read.');
+        }
+      } else {
+        texts.push(await file.text());
+        sources.push('');
+      }
+    }
     if (!texts.length) { toast('Paste a recipe or choose a file first.'); return; }
 
     let found = [];
     let backup = false;
-    texts.forEach(t => {
+    texts.forEach((t, i) => {
       const res = RecipeParser.parse(t);
       backup = backup || res.fromBackup;
+      res.recipes.forEach(r => addSourceSite(r, sources[i]));
       found.push(...res.recipes);
     });
     found = found.filter(r => r.title || r.ingredients.length || r.steps.length);
@@ -514,6 +532,16 @@
     }
     await saveImported(found, backup);
   });
+
+  // Credit the website a printed recipe came from, e.g. "By Ali Slagle, NYT Cooking".
+  function addSourceSite(r, url) {
+    if (!url) return;
+    let site = '';
+    try { site = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return; }
+    if (/nytimes\.com$/.test(site)) site = 'NYT Cooking';
+    if (r.source && r.source.includes(site)) return;
+    r.source = (r.source ? r.source + ', ' : '') + site + ' (' + url + ')';
+  }
 
   async function saveImported(list, keepIds) {
     const now = new Date().toISOString();
