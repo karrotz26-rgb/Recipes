@@ -11,6 +11,7 @@
     ['notes', /^(notes?|tips?( (and|&) tricks)?|chef('|’)?s notes?|cook('|’)?s notes?|recipe notes|variations?|substitutions?|storage|storing|make[- ]ahead|serving suggestions?|to serve|equipment|tools|nutrition( info(rmation)?| facts)?)$/]
   ];
   // Headings that get their own labelled block inside Notes.
+  // (Letter-spaced headings like "N O T E S" are squeezed back together in headingKey.)
   const LABELLED_NOTES = /^(variations?|substitutions?|storage|storing|make[- ]ahead|serving suggestions?|to serve|equipment|tools|nutrition.*)$/;
 
   const CHATTER = /^(here('|’)?s|here is|sure|certainly|absolutely|of course|i('|’)?d be happy|great choice|enjoy|bon app[ée]tit|would you like|let me know|i hope|happy cooking|feel free)\b/i;
@@ -35,7 +36,7 @@
   }
 
   function headingKey(s) {
-    return stripInline(s)
+    return stripInline(s).replace(/^(?:[A-Z] )+[A-Z]$/, m => m.replace(/ /g, ''))
       .replace(/^#+\s*/, '')
       .replace(/^[^a-z0-9]+/i, '')        // leading emoji / symbols
       .replace(/\(.*?\)/g, '')            // "Ingredients (serves 4)"
@@ -148,7 +149,77 @@
   const BYLINE = /^[Bb][Yy]\s+([A-Z][\w.'’-]*(?:\s+(?:and\s+|&\s+)?[A-Z][\w.'’-]*){0,5})$/;
   const DATELINE = /^(updated|published|posted)\b.*\d{4}$/i;
   // Buttons and links that come along when copying from recipe websites.
-  const SITE_CLUTTER = /^(advertisement|rating|ratings|\d(\.\d)?\s*\([\d,]+\)|\(?[\d,]+ ratings?\)?|read (all |community )?notes|go to all notes|ingredient substitution guide|leave a private note.*|add your private note|private notes?|save( to recipe box)?|saved|print( options)?|share( this recipe)?|rate( this recipe)?|add to grocery list|cook mode|jump to recipe|print recipe|pin( it)?|featured in:.*|nutritional analysis per serving.*|nutrition information powered by.*)$/i;
+  const SITE_CLUTTER = /^(.{1,120} \(continued\)|advertisement|rating|ratings|\d(\.\d)?\s*\([\d,]+\)|\(?[\d,]+ ratings?\)?|read (all |community )?notes|go to all notes|ingredient substitution guide|leave a private note.*|add your private note|private notes?|save( to recipe box)?|saved|print( options)?|share( this recipe)?|rate( this recipe)?|add to grocery list|cook mode|jump to recipe|print recipe|pin( it)?|featured in:.*|nutritional analysis per serving.*|nutrition information powered by.*)$/i;
+
+  /* ---- steps written as a short title, a time, then the instructions ----
+     e.g. "Heat the iron" / "5m" / "Preheat your waffle iron..." becomes
+     "Heat the iron (5 min): Preheat your waffle iron..." */
+  const DURATION = /^(?:about\s+|~\s*)?\d+(?:\.\d+)?(?:\s*(?:-|–|to)\s*\d+(?:\.\d+)?)?\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?:\s*\d+\s*(?:m|mins?|minutes?))?\.?$/i;
+
+  function formatDuration(d) {
+    return d.replace(/\.$/, '')
+      .replace(/(\d)\s*(?:h|hrs?|hours?)\b/gi, '$1 hr')
+      .replace(/(\d)\s*(?:m|mins?|minutes?)\b/gi, '$1 min')
+      .replace(/(\d)\s*(?:s|secs?|seconds?)\b/gi, '$1 sec')
+      .replace(/\s+/g, ' ').trim();
+  }
+
+  function mergeStepParts(steps) {
+    const isDur = x => DURATION.test(x);
+    const isTitle = x => x.length <= 40 && x.split(/\s+/).length <= 6 && !/[.!?:;,]$/.test(x) && !isDur(x) && /^[A-Z]/.test(x);
+    const isSentence = x => !!x && !isDur(x) && (x.length >= 30 || /[.!?]$/.test(x));
+    let found = 0, durs = 0;
+    for (let i = 0; i < steps.length; i++) {
+      if (!isTitle(steps[i])) continue;
+      if (isDur(steps[i + 1] || '') && isSentence(steps[i + 2])) { found++; durs++; }
+      else if (isSentence(steps[i + 1])) found++;
+    }
+    // Only when the whole method is written this way, so ordinary short
+    // steps ("Preheat the oven") are never glued to the next one.
+    if (!(found >= 2 && (durs >= 1 || found * 2 >= steps.length * 0.8))) return steps;
+    const out = [];
+    for (let i = 0; i < steps.length; i++) {
+      const cur = steps[i];
+      if (isTitle(cur)) {
+        let j = i + 1, time = '';
+        if (isDur(steps[j] || '')) { time = formatDuration(steps[j]); j++; }
+        if (isSentence(steps[j])) {
+          out.push(cur + (time ? ' (' + time + ')' : '') + ': ' + steps[j]);
+          i = j;
+          continue;
+        }
+      }
+      if (isDur(cur) && out.length) continue;   // a stray time on its own
+      out.push(cur);
+    }
+    return out;
+  }
+
+  // Steps numbered "1 ...", "2 ..." without a dot (e.g. from a PDF): drop the numbers.
+  function stripStepNumbers(steps) {
+    let expect = 1, hits = 0;
+    steps.forEach(x => { const m = x.match(/^(\d{1,3})\s+\S/); if (m && +m[1] === expect) { hits++; expect++; } });
+    if (hits < 3 || hits < steps.length * 0.6) return steps;
+    expect = 1;
+    return steps.map(x => {
+      const m = x.match(/^(\d{1,3})\s+(?=\S)/);
+      if (m && +m[1] === expect) { expect++; return x.slice(m[0].length); }
+      return x;
+    });
+  }
+
+  function tidySteps(steps) {
+    return mergeStepParts(stripStepNumbers(steps.filter(Boolean)));
+  }
+
+  // Splits "Heat the iron (5 min): Preheat..." into its parts for display.
+  function splitStep(step) {
+    const m = String(step).match(/^([^:()]{2,48}?)(?:\s*\(([^()]{1,24})\))?:\s+(\S[\s\S]*)$/);
+    if (!m || m[1].trim().split(/\s+/).length > 7) return null;
+    const time = m[2] && /\d/.test(m[2]) ? m[2].trim() : '';
+    const title = m[2] && !time ? m[1].trim() + ' (' + m[2] + ')' : m[1].trim();
+    return { title, time, text: m[3].trim() };
+  }
 
   /* ---- plain text / Markdown ---- */
   function parseText(text) {
@@ -173,6 +244,14 @@
     }
     if (titleIdx >= 0) {
       r.title = headingKeyKeepCase(lines[titleIdx]);
+      // One short line just above the title, like "BREAKFAST" or
+      // "DINNER · ITALIAN", is the category (and tags).
+      const above = lines.slice(0, titleIdx).map(l => l.trim()).filter(Boolean);
+      if (above.length === 1 && above[0].length <= 50 && !CHATTER.test(above[0]) && !/[.!?]$/.test(above[0])) {
+        const parts = headingKeyKeepCase(above[0]).split(/\s*[·|•]\s*/).filter(Boolean)
+          .map(x => x === x.toUpperCase() ? x.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()) : x);
+        if (parts.length) { r.category = parts[0]; r.tags = parts.slice(1); }
+      }
     }
 
     let section = 'intro';
@@ -287,7 +366,7 @@
       if (r.ingredients.length || r.steps.length) { intro.length = 0; intro.push(...rest); }
     }
 
-    r.steps = r.steps.filter(Boolean);
+    r.steps = tidySteps(r.steps);
     r.description = intro.join(' ').trim();
     r.notes = notes.join('\n').trim();
     return r;
@@ -295,6 +374,7 @@
 
   function headingKeyKeepCase(s) {
     return stripInline(s.trim().replace(/^#+\s*/, ''))
+      .replace(/^(?:[A-Z] )+[A-Z]$/, m => m.replace(/ /g, ''))
       .replace(/^recipe\s*[:\-–]\s*/i, '')
       .replace(/[:]\s*$/, '')
       .trim();
@@ -359,7 +439,7 @@
     r.cookTime = isoDuration(o.cookTime);
     r.totalTime = isoDuration(o.totalTime);
     r.ingredients = textList(o.ingredients || o.recipeIngredient);
-    r.steps = textList(o.steps || o.instructions || o.directions || o.recipeInstructions);
+    r.steps = tidySteps(textList(o.steps || o.instructions || o.directions || o.recipeInstructions));
     r.notes = Array.isArray(o.notes) ? o.notes.map(str).join('\n') : str(o.notes || o.tips);
     r.source = str(o.source || o.url || (o.author && ('By ' + str(o.author))));
     if (typeof o.photo === 'string' && o.photo.startsWith('data:image/')) r.photo = o.photo;
@@ -405,5 +485,5 @@
     return { recipes: [parseText(textOnly)], fromBackup: false };
   }
 
-  window.RecipeParser = { parse, parseText, normalize, emptyRecipe };
+  window.RecipeParser = { parse, parseText, normalize, emptyRecipe, splitStep, tidySteps };
 })();

@@ -167,16 +167,37 @@
           return;
         }
         n++;
-        font('400', 32, SANS);
-        const lines = wrap(ctx, step, INNER - 76);
+        const part = RecipeParser.splitStep(step);   // "Title (5 min): text"
         if (draw) {
           ctx.fillStyle = C.accent;
           ctx.beginPath(); ctx.arc(PAD + 24, y + 26, 24, 0, Math.PI * 2); ctx.fill();
           font('700', 26, SERIF);
           text(String(n), PAD + 24, y + 35, '#fff', 'center');
-          font('400', 32, SANS);
         }
-        lines.forEach(l => { y += 34; text(l, PAD + 76, y, C.ink); y += 12; });
+        if (part) {
+          font('700', 32, SANS);
+          const titleLines = wrap(ctx, part.title, INNER - 76);
+          titleLines.forEach((l, k) => {
+            y += 34; text(l, PAD + 76, y, C.ink);
+            if (part.time && k === titleLines.length - 1) {
+              const x = PAD + 76 + ctx.measureText(l).width + 18;
+              font('700', 24, SANS);
+              const label = part.time;
+              const w = ctx.measureText(label).width + 28;
+              if (draw) {
+                ctx.fillStyle = C.soft;
+                ctx.beginPath();
+                if (ctx.roundRect) ctx.roundRect(x, y - 27, w, 36, 18); else ctx.rect(x, y - 27, w, 36);
+                ctx.fill();
+              }
+              text(label, x + 14, y, C.accent);
+              font('700', 32, SANS);
+            }
+            y += 12;
+          });
+        }
+        font('400', 32, SANS);
+        wrap(ctx, part ? part.text : step, INNER - 76).forEach(l => { y += 34; text(l, PAD + 76, y, C.ink); y += 12; });
         y += 18;
       });
     }

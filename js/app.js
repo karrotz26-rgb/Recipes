@@ -270,7 +270,7 @@
             <h2>Instructions</h2>
             <ol>${r.steps.map(s => isGroup(s)
               ? `<li class="group">${esc(s)}</li>`
-              : `<li><span class="num">${++n}</span><p>${esc(s)}</p></li>`).join('')}</ol>
+              : `<li><span class="num">${++n}</span>${stepHtml(s)}</li>`).join('')}</ol>
           </section>` : ''}
         </div>
         ${r.notes ? `<section class="notes"><h2>Notes</h2>${notesHtml(r.notes)}</section>` : ''}
@@ -309,6 +309,13 @@
     }));
     app.querySelectorAll('.ingredients input[type=checkbox]').forEach(cb =>
       cb.addEventListener('change', () => cb.closest('li').classList.toggle('done', cb.checked)));
+  }
+
+  // "Heat the iron (5 min): Preheat..." shows the title in bold with the time beside it.
+  function stepHtml(step) {
+    const part = RecipeParser.splitStep(step);
+    if (!part) return `<p>${esc(step)}</p>`;
+    return `<p><span class="step-title">${esc(part.title)}</span>${part.time ? `<span class="step-time">${esc(part.time)}</span>` : ''}<br>${esc(part.text)}</p>`;
   }
 
   function notesHtml(notes) {
@@ -431,7 +438,7 @@
         cookTime: String(f.get('cookTime')).trim(),
         totalTime: String(f.get('totalTime')).trim(),
         ingredients: lines('ingredients'),
-        steps: lines('steps'),
+        steps: RecipeParser.tidySteps(lines('steps')),
         notes: String(f.get('notes')).trim(),
         source: String(f.get('source')).trim(),
         photo,

@@ -69,13 +69,15 @@
       r.items.forEach(p => {
         const gap = seg ? p.x - seg.x2 : 0;
         if (!seg || gap > Math.max(24, p.h * 2.2)) {
-          seg = { x: p.x, x2: p.x + p.w, y: r.y, h: p.h, parts: [p.s] };
+          seg = { x: p.x, x2: p.x + p.w, y: r.y, h: p.h, parts: [p.s], mainLen: p.s.length };
           r.segs.push(seg);
         } else {
           const space = gap > p.h * 0.15 && !/\s$/.test(seg.parts[seg.parts.length - 1]) && !/^\s/.test(p.s);
           seg.parts.push((space ? ' ' : '') + p.s);
           seg.x2 = p.x + p.w;
-          seg.h = Math.max(seg.h, p.h);
+          // Size of the line = size of its longest piece (a big step number
+          // next to normal text shouldn't count as a size change).
+          if (p.s.length > seg.mainLen) { seg.h = p.h; seg.mainLen = p.s.length; }
         }
       });
     });
@@ -145,7 +147,8 @@
       const rightEdge = Math.max(...stream.map(s => s.x2));
       let prev = null;
       stream.forEach((seg, i) => {
-        const text = seg.parts.join('').replace(/\s+/g, ' ').trim();
+        const text = seg.parts.join('').replace(/\s+/g, ' ').trim()
+          .replace(/^(?:[A-Z] ){2,}[A-Z]$/, m => m.replace(/ /g, ''));   // "N O T E S" -> "NOTES"
         if (!text) return;
         let breakBefore = false;
         if (i > 0) {

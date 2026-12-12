@@ -242,11 +242,27 @@
             return;
           }
           n++;
+          const part = RecipeParser.splitStep(step);   // "Title (5 min): text"
           setFont('helvetica', 'normal', size, INK);
-          const lines = wrap(step, width - indent);
-          ensure(Math.min(lines.length, 3) * lh(size));
+          const lines = wrap(part ? part.text : step, width - indent);
+          ensure((Math.min(lines.length, 3) + (part ? 1 : 0)) * lh(size));
           setFont('times', 'bold', 13, ACCENT);
           doc.text(String(n), left + 6 * S, y + 0.5 * S, { align: 'center' });
+          if (part) {
+            setFont('helvetica', 'bold', size, INK);
+            const title = wrap(part.title, width - indent)[0];
+            doc.text(title, left + indent, y);
+            if (part.time) {
+              const x = left + indent + doc.getTextWidth(title) + 8 * S;
+              setFont('helvetica', 'bold', 8.5, ACCENT);
+              const label = clean(part.time);
+              const w = doc.getTextWidth(label) + 10 * S;
+              doc.setFillColor.apply(doc, PAPER);
+              doc.roundedRect(x, y - 8 * S, w, 11 * S, 5.5 * S, 5.5 * S, 'F');
+              doc.text(label, x + 5 * S, y);
+            }
+            y += lh(size);
+          }
           setFont('helvetica', 'normal', size, INK);
           lines.forEach((line, idx) => {
             if (idx > 0) ensure(lh(size));

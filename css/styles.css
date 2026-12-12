@@ -185,6 +185,11 @@ textarea { resize: vertical; line-height: 1.45; }
   background: var(--accent); color: #fff; font: 700 .95rem var(--serif);
 }
 .steps p { margin: 3px 0 0; }
+.step-title { font-weight: 700; }
+.step-time {
+  display: inline-block; margin-left: 8px; padding: 1px 9px; border-radius: 999px;
+  background: var(--soft); color: var(--accent); font-size: .8rem; font-weight: 700; vertical-align: 1px;
+}
 .notes { margin-top: 28px; }
 .notes h3 { font: 700 1rem var(--sans); margin: 12px 0 4px; }
 .notes p, .notes ul { margin: 4px 0; }

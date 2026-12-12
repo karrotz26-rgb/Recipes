@@ -1,6 +1,6 @@
 /* Offline support: keeps the app files cached so it opens without a connection.
    Bump VERSION whenever app files change so phones pick up the update. */
-const VERSION = 'recipe-box-v4';
+const VERSION = 'recipe-box-v5';
 const FILES = [
   './', 'index.html', 'css/styles.css',
   'js/config.js', 'js/db.js', 'js/parser.js', 'js/pdf.js', 'js/image.js', 'js/pdfimport.js', 'js/drive.js', 'js/app.js',
