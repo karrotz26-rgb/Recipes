@@ -427,7 +427,7 @@
     $('#editor').addEventListener('submit', async e => {
       e.preventDefault();
       const f = new FormData(e.target);
-      const lines = name => String(f.get(name) || '').split('\n').map(s => s.trim()).filter(Boolean);
+      const lines = name => String(f.get(name) || '').split('\n').map(s => RecipeParser.toFractions(s.trim())).filter(Boolean);
       const updated = Object.assign({}, isNew ? {} : r, {
         title: String(f.get('title')).trim(),
         description: String(f.get('description')).trim(),
@@ -439,7 +439,7 @@
         totalTime: String(f.get('totalTime')).trim(),
         ingredients: lines('ingredients'),
         steps: RecipeParser.tidySteps(lines('steps')),
-        notes: String(f.get('notes')).trim(),
+        notes: RecipeParser.toFractions(String(f.get('notes')).trim()),
         source: String(f.get('source')).trim(),
         photo,
         favorite: !!r.favorite

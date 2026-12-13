@@ -31,7 +31,11 @@
     if (s == null) return '';
     let out = '';
     for (const ch of String(s).normalize('NFC')) {
-      if (REPLACE[ch] !== undefined) { out += REPLACE[ch]; continue; }
+      if (REPLACE[ch] !== undefined) {
+        const rep = REPLACE[ch];
+        out += (/^\d+\/\d+$/.test(rep) && /\d$/.test(out) ? ' ' : '') + rep;   // 2⅝ -> 2 5/8
+        continue;
+      }
       const code = ch.codePointAt(0);
       if (code === 9 || code === 10) { out += ' '; continue; }
       if (code >= 32 && code <= 126) { out += ch; continue; }

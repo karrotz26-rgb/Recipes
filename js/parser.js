@@ -466,6 +466,48 @@
   }
 
   /* Returns { recipes: [...], fromBackup: bool } */
+  /* ---- decimals to kitchen fractions: "2.62 cups" -> "2⅝ cups",
+     "0.75 teaspoons" -> "¾ teaspoon" ---- */
+  const FRACTIONS = [[0, ''], [1 / 8, '⅛'], [1 / 4, '¼'], [1 / 3, '⅓'], [3 / 8, '⅜'], [1 / 2, '½'],
+    [5 / 8, '⅝'], [2 / 3, '⅔'], [3 / 4, '¾'], [7 / 8, '⅞'], [1, '']];
+  const PLURAL_UNITS = /^(cups|tablespoons|teaspoons|pounds|ounces|quarts|pints|gallons|sticks|cloves|cans|slices|pieces|handfuls|sprigs|heads|stalks|hours|minutes|inches|pinches|dashes|bunches|packages|jars|bottles|containers)$/i;
+
+  // Metric amounts read better as decimals: leave them alone.
+  const METRIC = /^(g|kg|mg|ml|l|cl|dl|cm|mm|grams?|kilograms?|milligrams?|millilit(er|re)s?|centilit(er|re)s?|decilit(er|re)s?|lit(er|re)s?|centimet(er|re)s?|millimet(er|re)s?)$/i;
+
+  function singular(word) {
+    if (/(ch|sh|x)es$/i.test(word)) return word.slice(0, -2);   // pinches, dashes, inches
+    return word.slice(0, -1);
+  }
+
+  function toFractions(text) {
+    if (!text) return text;
+    return String(text).replace(/(^|[^\d.,$£€\w\/])(\d*)\.(\d+)(?![\d.\/])(\s*([A-Za-z]+))?/g,
+      (all, pre, whole, dec, gap, unit) => {
+        if (unit && METRIC.test(unit)) return all;
+        const n = parseFloat((whole || '0') + '.' + dec);
+        let w = Math.floor(n);
+        const f = n - w;
+        let best = FRACTIONS[0];
+        FRACTIONS.forEach(fr => { if (Math.abs(fr[0] - f) < Math.abs(best[0] - f)) best = fr; });
+        if (Math.abs(best[0] - f) > 0.04) return all;         // e.g. 1.2: leave it
+        if (best[0] === 1) { w += 1; best = FRACTIONS[0]; }
+        const value = best[1] ? (w ? w + best[1] : best[1]) : String(w);
+        const amount = w + best[0];
+        let tail = gap || '';
+        if (unit && amount <= 1 && amount > 0 && PLURAL_UNITS.test(unit)) tail = gap.replace(unit, singular(unit));
+        return pre + value + tail;
+      });
+  }
+
+  function fractionize(r) {
+    r.ingredients = (r.ingredients || []).map(toFractions);
+    r.steps = (r.steps || []).map(toFractions);
+    r.notes = toFractions(r.notes || '');
+    r.description = toFractions(r.description || '');
+    return r;
+  }
+
   function parse(text) {
     const t = (text || '').trim();
     if (!t) return { recipes: [], fromBackup: false };
@@ -477,13 +519,14 @@
         const data = JSON.parse(candidate);
         const recipes = findRecipesInJSON(data);
         if (recipes.length) {
-          return { recipes, fromBackup: !!(data && data.app === 'recipe-box') };
+          const backup = !!(data && data.app === 'recipe-box');
+          return { recipes: backup ? recipes : recipes.map(fractionize), fromBackup: backup };
         }
       } catch (e) { /* not JSON; treat as text */ }
     }
     const textOnly = t.replace(/^```\w*\s*$/gm, '');
-    return { recipes: [parseText(textOnly)], fromBackup: false };
+    return { recipes: [fractionize(parseText(textOnly))], fromBackup: false };
   }
 
-  window.RecipeParser = { parse, parseText, normalize, emptyRecipe, splitStep, tidySteps };
+  window.RecipeParser = { parse, parseText, normalize, emptyRecipe, splitStep, tidySteps, toFractions };
 })();
