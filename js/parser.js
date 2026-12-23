@@ -164,10 +164,23 @@
       .replace(/\s+/g, ' ').trim();
   }
 
+  const isDur = x => DURATION.test(x);
+  const isTitle = x => x.length <= 40 && x.split(/\s+/).length <= 6 && !/[.!?:;,]$/.test(x) && !isDur(x) && /^[A-Z]/.test(x);
+  const isSentence = x => !!x && !isDur(x) && (x.length >= 30 || /[.!?]$/.test(x));
+  const GROUP_SEP = '\u0001';   // joins the lines under one "Step 3" heading until tidied
+
+  // The lines under one numbered step: "Heat the iron", "5m", "Preheat..."
+  function mergeGroup(parts) {
+    if (parts.length >= 2 && isTitle(parts[0])) {
+      let j = 1, time = '';
+      if (isDur(parts[1])) { time = formatDuration(parts[1]); j = 2; }
+      const rest = parts.slice(j).join(' ');
+      if (isSentence(rest)) return parts[0] + (time ? ' (' + time + ')' : '') + ': ' + rest;
+    }
+    return parts.join(' ');
+  }
+
   function mergeStepParts(steps) {
-    const isDur = x => DURATION.test(x);
-    const isTitle = x => x.length <= 40 && x.split(/\s+/).length <= 6 && !/[.!?:;,]$/.test(x) && !isDur(x) && /^[A-Z]/.test(x);
-    const isSentence = x => !!x && !isDur(x) && (x.length >= 30 || /[.!?]$/.test(x));
     let found = 0, durs = 0;
     for (let i = 0; i < steps.length; i++) {
       if (!isTitle(steps[i])) continue;
@@ -209,7 +222,8 @@
   }
 
   function tidySteps(steps) {
-    return mergeStepParts(stripStepNumbers(steps.filter(Boolean)));
+    const grouped = steps.filter(Boolean).map(x => x.includes(GROUP_SEP) ? mergeGroup(x.split(GROUP_SEP)) : x);
+    return mergeStepParts(stripStepNumbers(grouped));
   }
 
   // Splits "Heat the iron (5 min): Preheat..." into its parts for display.
@@ -332,7 +346,7 @@
         if (!item) continue;
         if (stepOpen && !isListItem(t) && !(/:$/.test(item) && item.length < 60)) {
           const last = r.steps.length - 1;
-          r.steps[last] = r.steps[last] ? r.steps[last] + ' ' + item : item;
+          r.steps[last] = r.steps[last] ? r.steps[last] + GROUP_SEP + item : item;
           continue;
         }
         if (isListItem(t)) stepOpen = false;

@@ -489,6 +489,78 @@
     setTimeout(() => $('#import-text').focus(), 30);
   }
 
+  /* Pasting. Some apps (including Claude's copy button) put formatted
+     text on the clipboard; turn that into plain lines the importer reads. */
+  function htmlToText(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('script,style,img,svg,iframe,object,embed,video,audio,link,meta,button,input').forEach(n => n.remove());
+    doc.querySelectorAll('*').forEach(el => [...el.attributes].forEach(a => el.removeAttribute(a.name)));
+    // Put the list number or bullet in front of the item's first words
+    // (not on a line of its own when the item holds several blocks).
+    const mark = (li, label) => {
+      const walker = doc.createTreeWalker(li, NodeFilter.SHOW_TEXT, { acceptNode: n => n.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP });
+      const first = walker.nextNode();
+      if (first) first.nodeValue = label + first.nodeValue.replace(/^\s+/, ''); else li.prepend(label);
+    };
+    doc.querySelectorAll('ol').forEach(ol => [...ol.children].filter(c => c.tagName === 'LI').forEach((li, i) => mark(li, (i + 1) + '. ')));
+    doc.querySelectorAll('ul > li').forEach(li => mark(li, '• '));
+    // innerText gives proper line breaks, but only for text that's on the page.
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;white-space:normal';
+    box.append(...doc.body.childNodes);
+    document.body.appendChild(box);
+    const text = box.innerText;
+    box.remove();
+    return text.replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function insertText(el, text) {
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? el.value.length;
+    el.value = el.value.slice(0, start) + text + el.value.slice(end);
+    el.selectionStart = el.selectionEnd = start + text.length;
+    el.focus();
+  }
+
+  $('#import-text').addEventListener('paste', e => {
+    const data = e.clipboardData;
+    if (!data) return;
+    const plain = data.getData('text/plain');
+    const html = data.getData('text/html');
+    if (plain && plain.trim()) return;               // normal paste
+    e.preventDefault();
+    if (html && html.trim()) insertText(e.target, htmlToText(html));
+    else toast('There\'s no text on the clipboard. Copy the recipe again and retry.');
+  });
+
+  $('#paste-btn').addEventListener('click', async () => {
+    const box = $('#import-text');
+    try {
+      let text = '';
+      if (navigator.clipboard && navigator.clipboard.read) {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          if (!text && item.types.includes('text/plain')) text = await (await item.getType('text/plain')).text();
+        }
+        if (!text.trim()) {
+          for (const item of items) {
+            if (!text && item.types.includes('text/html')) text = htmlToText(await (await item.getType('text/html')).text());
+          }
+        }
+      } else if (navigator.clipboard && navigator.clipboard.readText) {
+        text = await navigator.clipboard.readText();
+      }
+      if (!text.trim()) { toast('There\'s no text on the clipboard. Copy the recipe again and retry.'); return; }
+      box.value = text.trim();
+      box.focus();
+      box.scrollTop = 0;
+    } catch (e) {
+      // Permission refused or not supported: fall back to the normal paste menu.
+      box.focus();
+      toast('Tap and hold in the box, then choose Paste.');
+    }
+  });
+
   $('#copy-prompt').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('#claude-prompt').textContent); toast('Copied. Paste it into Claude with your recipe request.'); }
     catch (e) { toast('Select the text and copy it manually.'); }
