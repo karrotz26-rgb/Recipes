@@ -484,7 +484,7 @@
 
   function openImport() {
     $('#import-text').value = '';
-    pastedUrl = '';
+    pastedUrl = ''; pastedName = '';
     $('#import-files').value = '';
     importDialog.showModal();
     setTimeout(() => $('#import-text').focus(), 30);
@@ -540,6 +540,7 @@
   }
 
   let pastedUrl = '';   // web address found in a pasted PDF, used as the source
+  let pastedName = '';  // name of a pasted file, used as the title if none is found
 
   async function pasteFiles(files, box) {
     for (const f of files) {
@@ -549,6 +550,7 @@
         if (res.text && res.text.trim()) {
           box.value = res.text.trim();
           pastedUrl = res.url || '';
+          pastedName = (f.name || '').replace(/\.[a-z0-9]{1,8}$/i, '').trim();
           box.focus(); box.scrollTop = 0;
           toast('Pasted. Tap Continue.');
           return true;
@@ -632,7 +634,8 @@
     const pasted = $('#import-text').value.trim();
     if (pasted) texts.push(pasted);
     const sources = texts.map(() => pastedUrl);
-    pastedUrl = '';
+    const names = texts.map(() => pastedName);
+    pastedUrl = ''; pastedName = '';
     for (const file of $('#import-files').files) {
       if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
         toast('Reading PDF…');
@@ -641,6 +644,7 @@
           if (!pdf.text.trim()) { toast('That PDF has no readable text (it may be a scanned picture).'); continue; }
           texts.push(pdf.text);
           sources.push(pdf.url);
+          names.push(file.name.replace(/\.pdf$/i, ''));
         } catch (e) {
           console.error(e);
           toast('That PDF couldn\'t be read.');
@@ -651,6 +655,7 @@
           if (!res.text.trim()) { toast(file.name + ' isn\'t a recipe file the app can read.'); continue; }
           texts.push(res.text);
           sources.push(res.url || '');
+          names.push(file.name.replace(/\.[a-z0-9]{1,8}$/i, ''));
         } catch (e) { toast(file.name + ' couldn\'t be read.'); }
       }
     }
@@ -661,7 +666,11 @@
     texts.forEach((t, i) => {
       const res = RecipeParser.parse(t);
       backup = backup || res.fromBackup;
-      res.recipes.forEach(r => addSourceSite(r, sources[i]));
+      res.recipes.forEach(r => {
+        addSourceSite(r, sources[i]);
+        // No title in the text: use the file's name (if it isn't a generic one).
+        if (!r.title && names[i] && !/^(recipe|untitled|document|text|paste|clipboard|image)\b/i.test(names[i])) r.title = names[i];
+      });
       found.push(...res.recipes);
     });
     found = found.filter(r => r.title || r.ingredients.length || r.steps.length);

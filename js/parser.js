@@ -253,6 +253,7 @@
         if (!t || /^[-=*_]{3,}$/.test(t)) continue;
         if (CHATTER.test(stripInline(t))) continue;
         if (sectionFor(t) || parseMetaLine(t)) break;
+        if (isListItem(t) || /^[•·▪◦►]/.test(t)) break;     // an ingredient or step is never the title
         titleIdx = i; break;
       }
     }
