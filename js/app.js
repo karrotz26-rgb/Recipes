@@ -484,6 +484,7 @@
 
   function openImport() {
     $('#import-text').value = '';
+    pastedUrl = '';
     $('#import-files').value = '';
     importDialog.showModal();
     setTimeout(() => $('#import-text').focus(), 30);
@@ -522,16 +523,69 @@
     el.focus();
   }
 
-  $('#import-text').addEventListener('paste', e => {
-    const data = e.clipboardData;
-    if (!data) return;
-    const plain = data.getData('text/plain');
-    const html = data.getData('text/html');
-    if (plain && plain.trim()) return;               // normal paste
+  // Reads a file (or clipboard blob) as recipe text: PDFs through the PDF
+  // reader, web pages through htmlToText, anything else as plain text.
+  async function blobToRecipeText(blob, name) {
+    name = name || '';
+    const type = (blob.type || '').toLowerCase();
+    if (type === 'application/pdf' || /\.pdf$/i.test(name)) {
+      const pdf = await RecipePDFImport.extract(blob);
+      return { text: pdf.text, url: pdf.url };
+    }
+    if (type.startsWith('image/') || type.startsWith('video/') || type.startsWith('audio/')) return { text: '' };
+    const raw = await blob.text();
+    if (/\u0000/.test(raw.slice(0, 2000))) return { text: '' };        // not a text file
+    if (type === 'text/html' || /\.html?$/i.test(name)) return { text: htmlToText(raw) };
+    return { text: raw };
+  }
+
+  let pastedUrl = '';   // web address found in a pasted PDF, used as the source
+
+  async function pasteFiles(files, box) {
+    for (const f of files) {
+      try {
+        toast('Reading pasted file…');
+        const res = await blobToRecipeText(f, f.name);
+        if (res.text && res.text.trim()) {
+          box.value = res.text.trim();
+          pastedUrl = res.url || '';
+          box.focus(); box.scrollTop = 0;
+          toast('Pasted. Tap Continue.');
+          return true;
+        }
+      } catch (err) { console.error(err); }
+    }
+    toast('That pasted item has no text the app can read.');
+    return false;
+  }
+
+  function filesFrom(dt) {
+    if (!dt) return [];
+    const list = [...(dt.files || [])];
+    if (!list.length && dt.items) {
+      [...dt.items].forEach(it => { if (it.kind === 'file') { const f = it.getAsFile(); if (f) list.push(f); } });
+    }
+    return list;
+  }
+
+  function handlePaste(e, dt) {
+    if (!dt) return;
+    const plain = dt.getData('text/plain');
+    if (plain && plain.trim()) return;               // ordinary text paste
+    const html = dt.getData('text/html');
+    const files = filesFrom(dt);
+    if (!html && !files.length) return;
     e.preventDefault();
     if (html && html.trim()) insertText(e.target, htmlToText(html));
-    else toast('There\'s no text on the clipboard. Copy the recipe again and retry.');
+    else pasteFiles(files, e.target);
+  }
+
+  // Claude's copy button can put the recipe on the clipboard as a file.
+  $('#import-text').addEventListener('paste', e => handlePaste(e, e.clipboardData));
+  $('#import-text').addEventListener('beforeinput', e => {
+    if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop' || e.inputType === 'insertReplacementText') handlePaste(e, e.dataTransfer);
   });
+  $('#import-text').addEventListener('drop', e => handlePaste(e, e.dataTransfer));
 
   $('#paste-btn').addEventListener('click', async () => {
     const box = $('#import-text');
@@ -539,23 +593,29 @@
       let text = '';
       if (navigator.clipboard && navigator.clipboard.read) {
         const items = await navigator.clipboard.read();
-        for (const item of items) {
-          if (!text && item.types.includes('text/plain')) text = await (await item.getType('text/plain')).text();
-        }
+        const blobs = [];
+        for (const item of items) for (const type of item.types) blobs.push({ type, get: () => item.getType(type) });
+        const pick = async re => { for (const b of blobs) if (re.test(b.type)) return b.get(); return null; };
+        const plain = await pick(/^text\/plain$/);
+        if (plain) text = await plain.text();
+        if (!text.trim()) { const h = await pick(/^text\/html$/); if (h) text = htmlToText(await h.text()); }
         if (!text.trim()) {
-          for (const item of items) {
-            if (!text && item.types.includes('text/html')) text = htmlToText(await (await item.getType('text/html')).text());
-          }
+          // Anything else that's a file: a PDF, Markdown, JSON…
+          const other = await pick(/^(application\/pdf|text\/.+|application\/json)$/);
+          if (other) { const res = await blobToRecipeText(other, ''); text = res.text || ''; pastedUrl = res.url || ''; }
         }
       } else if (navigator.clipboard && navigator.clipboard.readText) {
         text = await navigator.clipboard.readText();
       }
-      if (!text.trim()) { toast('There\'s no text on the clipboard. Copy the recipe again and retry.'); return; }
+      if (!text.trim()) {
+        box.focus();
+        toast('Claude copied this as a file. Tap and hold in the box and choose Paste, or tap the suggestion above the keyboard.');
+        return;
+      }
       box.value = text.trim();
       box.focus();
       box.scrollTop = 0;
     } catch (e) {
-      // Permission refused or not supported: fall back to the normal paste menu.
       box.focus();
       toast('Tap and hold in the box, then choose Paste.');
     }
@@ -571,7 +631,8 @@
     const texts = [];
     const pasted = $('#import-text').value.trim();
     if (pasted) texts.push(pasted);
-    const sources = texts.map(() => '');
+    const sources = texts.map(() => pastedUrl);
+    pastedUrl = '';
     for (const file of $('#import-files').files) {
       if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
         toast('Reading PDF…');
@@ -585,8 +646,12 @@
           toast('That PDF couldn\'t be read.');
         }
       } else {
-        texts.push(await file.text());
-        sources.push('');
+        try {
+          const res = await blobToRecipeText(file, file.name);
+          if (!res.text.trim()) { toast(file.name + ' isn\'t a recipe file the app can read.'); continue; }
+          texts.push(res.text);
+          sources.push(res.url || '');
+        } catch (e) { toast(file.name + ' couldn\'t be read.'); }
       }
     }
     if (!texts.length) { toast('Paste a recipe or choose a file first.'); return; }
